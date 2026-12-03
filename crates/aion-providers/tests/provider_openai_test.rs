@@ -820,3 +820,48 @@ async fn test_openai_stream_empty_content_delta_skipped() {
         e => panic!("expected Done, got: {:?}", e),
     }
 }
+
+#[tokio::test]
+async fn model_generation_overrides_reach_the_http_endpoint() {
+    let server = MockServer::start().await;
+    let chunk = json!({"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}).to_string();
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(build_sse_body(&[&chunk]), "text/event-stream"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut compat = ProviderCompat::openai_defaults();
+    compat.generation = Some(
+        serde_json::from_value(json!({
+            "temperature": 0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0,
+            "reasoning_effort": "high", "enable_thinking": false, "clear_thinking": true,
+            "chat_template_kwargs": {"preserve_thinking": false}
+        }))
+        .unwrap(),
+    );
+    let provider = OpenAIProvider::new("test-key", &server.uri(), compat);
+    let events = collect_events(provider.stream(&make_request()).await.unwrap()).await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, LlmEvent::TextDelta(text) if text == "OK"))
+    );
+    let requests = server.received_requests().await.unwrap();
+    let body: Value = requests[0].body_json().unwrap();
+    for (key, expected) in [
+        ("temperature", json!(0.0)),
+        ("top_p", json!(0.95)),
+        ("top_k", json!(20)),
+        ("presence_penalty", json!(0.0)),
+        ("reasoning_effort", json!("high")),
+        ("stream", json!(true)),
+        ("model", json!("gpt-4o")),
+    ] {
+        assert_eq!(body[key], expected, "{key}");
+    }
+    assert_eq!(
+        body["chat_template_kwargs"],
+        json!({"enable_thinking":false,"clear_thinking":true,"preserve_thinking":false})
+    );
+}

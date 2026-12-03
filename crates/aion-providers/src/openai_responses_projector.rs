@@ -13,6 +13,11 @@ pub(crate) struct OpenAiResponsesProjector;
 
 impl OpenAiResponsesProjector {
     pub(crate) fn project(request: &LlmRequest, compat: &ProviderCompat) -> Result<Value, ProjectionError> {
+        if compat.generation.is_some() {
+            return Err(ProjectionError::GenerationSettings(
+                "generation overrides require OpenAI Chat Completions",
+            ));
+        }
         let max_tokens = request
             .max_tokens
             .or_else(|| compat.default_max_tokens_for_model(&request.model));

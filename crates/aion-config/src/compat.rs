@@ -1,6 +1,7 @@
 // Configuration-driven provider compatibility layer.
 // Each provider type has default presets; users can override any field via config.
 
+use aion_types::generation::GenerationSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,6 +11,8 @@ use aion_types::message::ImageInputCapability;
 /// Each child struct is flattened so on-disk TOML remains backward-compatible.
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct ProviderCompat {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<GenerationSettings>,
     #[serde(flatten)]
     pub transport: TransportCompat,
     #[serde(flatten)]
@@ -276,6 +279,7 @@ impl ProviderCompat {
                 ..Default::default()
             },
             image_input: None,
+            generation: None,
         }
     }
 
@@ -334,6 +338,7 @@ impl ProviderCompat {
             schema: SchemaCompat::merge(defaults.schema, user.schema),
             reasoning: ReasoningCompat::merge(defaults.reasoning, user.reasoning),
             image_input: user.image_input.or(defaults.image_input),
+            generation: user.generation.or(defaults.generation),
         }
     }
 

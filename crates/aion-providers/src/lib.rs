@@ -23,3 +23,5 @@ pub mod vertex;
 
 pub use error::ProviderError;
 pub use provider::{LlmProvider, create_provider};
+
+mod generation;

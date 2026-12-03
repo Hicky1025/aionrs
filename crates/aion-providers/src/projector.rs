@@ -35,6 +35,8 @@ impl fmt::Display for WireProvider {
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ProjectionError {
+    #[error("Invalid generation settings: {0}")]
+    GenerationSettings(&'static str),
     #[error("{provider} tools count {count} exceeds configured limit {max}")]
     ToolLimitExceeded {
         provider: WireProvider,
@@ -56,7 +58,13 @@ pub(crate) enum ProjectionError {
 }
 
 pub(crate) fn projection_to_provider_error(error: ProjectionError) -> ProviderError {
-    ProviderError::PromptTooLong(error.to_string())
+    match error {
+        ProjectionError::GenerationSettings(message) => ProviderError::Api {
+            status: 400,
+            message: format!("Invalid generation settings: {message}"),
+        },
+        other => ProviderError::PromptTooLong(other.to_string()),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -81,6 +89,11 @@ impl AnthropicWireProjector {
         compat: &ProviderCompat,
         params: WireParams,
     ) -> Result<Value, ProjectionError> {
+        if compat.generation.is_some() {
+            return Err(ProjectionError::GenerationSettings(
+                "generation overrides require OpenAI Chat Completions",
+            ));
+        }
         let system = if params.cache_enabled {
             json!([{
                 "type": "text",
@@ -213,6 +226,7 @@ impl OpenAiProjector {
             }
         }
 
+        crate::generation::apply_generation_settings(&mut body, compat)?;
         preflight_projected_body(WireProvider::OpenAi, &body, tool_count, compat)?;
 
         Ok(body)
